@@ -1,8 +1,8 @@
 # Used by .github/workflows/windows-app.yml on a running AutoStock with an empty shop: imports parts and
-# sales, then checks that forecasts and order suggestions were made. Works on any AutoStock at $Address.
-param([Parameter(Mandatory)] $Shop, [string] $Address = "http://localhost:8765")
+# sales, then checks that forecasts and order suggestions were made. $Address must be the one $Shop logged in at: the login cookie belongs to it.
+param([Parameter(Mandatory)] $Shop, [string] $Address = "http://127.0.0.1:8765")
 $ErrorActionPreference = "Stop"
-$headers = @{ Origin = $Address }
+$headers = @{ Origin = "http://localhost:8765" } # the address the app accepts changes from
 
 function Wait-Import([string] $Wanted) {
   for ($i = 0; $i -lt 120; $i++) {
