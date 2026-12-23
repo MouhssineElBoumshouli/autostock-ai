@@ -199,6 +199,8 @@ Update this section as each step of `PLAN.md` is finished, so the final presenta
 
 - **A normal Windows app, no Docker (18 November 2026):** Docker Desktop runs a hidden Linux computer and uses a lot of memory, too much to ask of a shop. `AutoStock-Setup.exe` now installs AutoStock like any program, for the current user (no administrator password): a desktop icon opens it in its own window (Edge app mode), it ships its own PostgreSQL (started only while AutoStock runs), starts with Windows so the phones in the shop can reach it, and everything works without the internet. Backups are now plain Python made by the app itself (no shell script), the same in Docker and on Windows. GitHub builds the installer on a Windows machine for every change and tests it: install, start, create a shop, measure memory, stop, update, and the shop is still there.
 
+- **Forecasts and imports fixed in the Windows app (23 December 2026):** the installed app could not make new forecasts or import files. Both run in a second process, and in the Windows app that second process only opened another window. They now start through one shared piece of code (`backend/app/background.py`), the same in Docker and on Windows, and GitHub's installer test now imports parts and sales, waits for the forecasts and checks the order suggestions.
+
 ## The design we kept
 
 The approved design direction, used for both versions:
