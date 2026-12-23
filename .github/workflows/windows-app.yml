@@ -57,6 +57,9 @@ jobs:
           if ($setup.StatusCode -ne 201) { throw "Could not create a shop" }
           Invoke-WebRequest http://127.0.0.1:8765/api/today -WebSession $shop -UseBasicParsing | Out-Null
 
+          # Imports, forecasts and order suggestions: they run in a second AutoStock.exe.
+          & windows\test-background-jobs.ps1 -Shop $shop
+
           Start-Sleep 20
           $procs = Get-Process AutoStock, postgres -ErrorAction SilentlyContinue
           $mb = ($procs | Measure-Object WorkingSet64 -Sum).Sum / 1MB

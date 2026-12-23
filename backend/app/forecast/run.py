@@ -2,19 +2,16 @@
 
 import asyncio
 import logging
-import os
-import subprocess
-import sys
 import uuid
 from dataclasses import dataclass
 from datetime import date
-from pathlib import Path
 from time import perf_counter
 
 import numpy as np
 from sqlalchemy import delete, insert, select, text
 from sqlalchemy.orm import Session
 
+from app.background import run_apart
 from app.db import SessionLocal
 from app.forecast.engine import forecast_all
 from app.forecast.history import demand_matrix, first_and_last_day, read_daily_sales, sales_table
@@ -23,8 +20,6 @@ from app.ordering.run import last_budget, make_order_run
 from app.shop_day import shop_today
 
 log = logging.getLogger(__name__)
-APP_FOLDER = Path(__file__).resolve().parents[2]  # where `python -m app...` works
-LOWER_PRIORITY = 10  # pages, at normal priority, get the processor first while a run works
 SAVE_AT_A_TIME = 10_000
 CHECK_EVERY_SECONDS = 3600
 
@@ -112,9 +107,9 @@ def run_forecasts_apart(organization_id: uuid.UUID, trigger: str) -> None:
     """What the website starts (a click, a sales import): the run in its own process at a lower
     priority, so pages stay fast while it works and all its memory is given back when it ends.
     Waits for it to finish."""
-    finished = subprocess.run([sys.executable, "-m", "app.forecast.run", str(organization_id), trigger], cwd=APP_FOLDER)
-    if finished.returncode != 0:  # stopped from outside (out of memory, ...): it could not record that itself
-        log.error("Forecast run for %s stopped with code %s", organization_id, finished.returncode)
+    code = run_apart("forecast", str(organization_id), trigger)
+    if code != 0:  # stopped from outside (out of memory, ...): it could not record that itself
+        log.error("Forecast run for %s stopped with code %s", organization_id, code)
         _record_failed_run(organization_id, trigger)
 
 
@@ -170,6 +165,6 @@ def ran_today(organization_id: uuid.UUID, today: date) -> bool:
     return latest is not None and shop_today(latest) == today
 
 
-if __name__ == "__main__":  # started by run_forecasts_apart
-    os.nice(LOWER_PRIORITY)
-    run_forecasts_in_background(uuid.UUID(sys.argv[1]), sys.argv[2])
+def run_job(organization_id: str, trigger: str) -> None:
+    """Called by app.background in the separate process."""
+    run_forecasts_in_background(uuid.UUID(organization_id), trigger)

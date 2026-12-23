@@ -4,10 +4,7 @@ transaction. Progress goes through a second connection, so the screen sees it wh
 """
 
 import logging
-import os
 import shutil
-import subprocess
-import sys
 import tempfile
 import threading
 import uuid
@@ -20,6 +17,7 @@ from fastapi import HTTPException
 from sqlalchemy import select, text, update
 from sqlalchemy.orm import Session
 
+from app import background
 from app.audit import record_change
 from app.db import SessionLocal, utc_now
 from app.imports.equivalents_import import plan_equivalents, save_equivalents
@@ -32,9 +30,7 @@ from app.imports.values import normalize_header
 from app.models import ImportJob, ImportMapping, User
 
 log = logging.getLogger(__name__)
-APP_FOLDER = Path(__file__).resolve().parents[2]  # where `python -m app...` works
 UPLOADS = Path(tempfile.gettempdir()) / "autostock-imports"
-LOWER_PRIORITY = 10
 RUNNING = ("checking", "saving")
 HEARTBEAT_SECONDS = 15
 CUT_OFF_AFTER = timedelta(seconds=90)  # no heartbeat for this long: the process is gone
@@ -60,9 +56,9 @@ def save_upload(source, job_id: uuid.UUID, file_name: str) -> Path:
 def run_apart(job_id: uuid.UUID, step: str) -> None:
     """What the website starts: the step in its own process, so all its memory is given back when
     it ends. Waits for it to finish."""
-    finished = subprocess.run([sys.executable, "-m", "app.imports.jobs", str(job_id), step], cwd=APP_FOLDER)
-    if finished.returncode != 0:  # stopped from outside (out of memory, ...): it could not record that itself
-        log.error("Import %s stopped with code %s", job_id, finished.returncode)
+    code = background.run_apart("import", str(job_id), step)
+    if code != 0:  # stopped from outside (out of memory, ...): it could not record that itself
+        log.error("Import %s stopped with code %s", job_id, code)
         _record_failure(job_id, NOTHING_SAVED)
 
 
@@ -92,7 +88,7 @@ def run_step(job_id: uuid.UUID, step: str) -> None:
         _finish(job_id, finished_status, summary, table.rows_read)
         if finished_status == "saved":
             path.unlink(missing_ok=True)
-        log.info("Import %s %s: %s rows in %.1f s, %.0f MB at most", job.file_name, finished_status, table.rows_read, perf_counter() - started, _peak_memory_mb())
+        log.info("Import %s %s: %s rows in %.1f s, %s at most", job.file_name, finished_status, table.rows_read, perf_counter() - started, _peak_memory())
     except HTTPException as refused:  # what the reader tells the person about the file
         path.unlink(missing_ok=True)
         _record_failure(job_id, refused.detail)
@@ -104,10 +100,13 @@ def run_step(job_id: uuid.UUID, step: str) -> None:
         alive.set()
 
 
-def _peak_memory_mb() -> float:
+def _peak_memory() -> str:
     """This process's own peak (VmHWM). Not getrusage: a new process inherits the web server's peak there."""
-    status = Path("/proc/self/status").read_text()
-    return int(next(line.split()[1] for line in status.splitlines() if line.startswith("VmHWM"))) / 1024
+    status = Path("/proc/self/status")
+    if not status.is_file():  # Windows
+        return "unknown memory"
+    kilobytes = int(next(line.split()[1] for line in status.read_text().splitlines() if line.startswith("VmHWM")))
+    return f"{kilobytes / 1024:.0f} MB"
 
 
 def _go_through_file(db: Session, job: ImportJob, table: Table, keep: bool) -> dict[str, Any]:
@@ -229,7 +228,6 @@ def _record_failure(job_id: uuid.UUID, message: str) -> None:
         db.commit()
 
 
-if __name__ == "__main__":  # started by run_apart
-    logging.basicConfig(level=logging.INFO)
-    os.nice(LOWER_PRIORITY)
-    run_step(uuid.UUID(sys.argv[1]), sys.argv[2])
+def run_job(job_id: str, step: str) -> None:
+    """Called by app.background in the separate process."""
+    run_step(uuid.UUID(job_id), step)

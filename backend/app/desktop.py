@@ -16,6 +16,7 @@ Nothing here needs the internet. Only Ask's online assistant does, when the owne
     AutoStock.exe --background  start without a window (used when Windows starts)
     AutoStock.exe --stop        stop AutoStock and its database
     AutoStock.exe --restore F   put backup F back (from the backups folder)
+    AutoStock.exe --job ...     one forecast run or import, started by AutoStock itself (app/background.py)
 """
 
 import logging
@@ -180,13 +181,13 @@ def open_window() -> None:
     webbrowser.open(address)
 
 
-def write_logs_to_file() -> None:
+def write_logs_to_file(file_name: str = "autostock.log") -> None:
     """The built app has no console, so everything goes to logs/autostock.log (kept small)."""
     from logging.handlers import RotatingFileHandler
 
     logs = data_folder() / "logs"
     logs.mkdir(parents=True, exist_ok=True)
-    handler = RotatingFileHandler(logs / "autostock.log", maxBytes=5 * 2**20, backupCount=2, encoding="utf-8")
+    handler = RotatingFileHandler(logs / file_name, maxBytes=5 * 2**20, backupCount=2, encoding="utf-8")
     handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
     logging.basicConfig(level=logging.INFO, handlers=[handler], force=True)
     if sys.stdout is None or getattr(sys, "frozen", False):
@@ -265,8 +266,23 @@ def restore(name: str) -> None:
     restore_main()
 
 
+def run_background_job(args: list[str]) -> None:
+    """The database address and settings come from the AutoStock that started this process."""
+    write_logs_to_file("jobs.log")  # its own file: Windows can't rotate a log two processes have open
+    try:
+        from app.background import run_job
+
+        run_job(*args)
+    except Exception:
+        log.exception("Background job failed: %s", args)
+        sys.exit(1)  # not raise: the built app would show an error box and wait for a click
+
+
 def main() -> None:
     args = sys.argv[1:]
+    if args[:1] == ["--job"]:
+        run_background_job(args[1:])
+        return
     write_logs_to_file()
     try:
         if args[:1] == ["--stop"]:
